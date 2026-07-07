@@ -1,0 +1,435 @@
+[
+  {
+    "id": "5351498c77167555",
+    "type": "tab",
+    "label": "REAL SNMP - Windows Host",
+    "disabled": false,
+    "info": "Reads a real Windows SNMP agent from the Node-RED container via host.docker.internal.\nPoll interval: 10 seconds.\nSNMP version: v2c.\nCommunity: public by default; change Set My SNMP Target when your Windows SNMP Security community changes.\nData path: SNMP subtree nodes -> parser -> public.machine_telemetry -> existing Grafana dashboards.",
+    "env": []
+  },
+  {
+    "id": "real-snmp-note",
+    "type": "comment",
+    "z": "5351498c77167555",
+    "name": "REAL SNMP - host.docker.internal - writes to Grafana tables",
+    "info": "Target details are set in \"Set My SNMP Target\".\nThe SNMP subtree nodes below contain real numeric OID roots.\nHost/community remain dynamic from msg.host/msg.community so one function controls the target.",
+    "x": 420,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-oid-map",
+    "type": "comment",
+    "z": "5351498c77167555",
+    "name": "OID map used by this flow",
+    "info": "System: 1.3.6.1.2.1.1 (sysDescr, sysUpTime, sysName)\nCPU: 1.3.6.1.2.1.25.3.3.1.2 (HOST-RESOURCES-MIB hrProcessorLoad)\nStorage: 1.3.6.1.2.1.25.2.3.1 (hrStorageTable for RAM and fixed disks)\nNetwork 32-bit: 1.3.6.1.2.1.2.2.1 (ifTable names, status, counters, errors, drops)\nNetwork 64-bit: 1.3.6.1.2.1.31.1.1.1 (ifXTable high-capacity octet counters)\nTemperature is not exposed by the standard Windows SNMP service; keep temp_c at 0 unless a vendor-specific temperature OID is added.",
+    "x": 440,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-inject",
+    "type": "inject",
+    "z": "5351498c77167555",
+    "name": "Poll My Machine (10s)",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 160,
+    "y": 140,
+    "wires": [
+      [
+        "real-snmp-target"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-target",
+    "type": "function",
+    "z": "5351498c77167555",
+    "name": "Set My SNMP Target",
+    "func": "// Real Windows host as seen from the Docker network.\n// Change these three values when polling another real machine.\nmsg.host = 'host.docker.internal';\nmsg.community = 'public';\nmsg.version = '2c';\nmsg.machine_id = 'BEGINLAPTOP-SNMP';\nmsg.snmp_port = 161;\nmsg.ts = new Date().toISOString();\nflow.set('real_snmp_machine_id', msg.machine_id);\nnode.status({ fill: 'blue', shape: 'dot', text: msg.machine_id + ' @ ' + msg.host + ':' + msg.snmp_port });\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 140,
+    "wires": [
+      [
+        "real-snmp-guard"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-guard",
+    "type": "function",
+    "z": "5351498c77167555",
+    "name": "Prevent Overlapping Polls",
+    "func": "const now = Date.now();\nconst nextAllowed = flow.get('real_snmp_next_allowed') || 0;\nif (now < nextAllowed) {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'skip overlapping poll' });\n    return null;\n}\nflow.set('real_snmp_next_allowed', now + 8500);\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 650,
+    "y": 140,
+    "wires": [
+      [
+        "real-snmp-fork"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-fork",
+    "type": "function",
+    "z": "5351498c77167555",
+    "name": "Fork 5 SNMP Subtrees",
+    "func": "const machineId = String(msg.machine_id || 'BEGINLAPTOP-SNMP');\nconst batchId = machineId + ':' + Date.now() + ':' + (msg._msgid || Math.random().toString(16).slice(2));\nconst walkers = [\n    { key: 'system', oid: '1.3.6.1.2.1.1' },\n    { key: 'cpu', oid: '1.3.6.1.2.1.25.3.3.1.2' },\n    { key: 'storage', oid: '1.3.6.1.2.1.25.2.3.1' },\n    { key: 'net32', oid: '1.3.6.1.2.1.2.2.1' },\n    { key: 'net64', oid: '1.3.6.1.2.1.31.1.1.1' }\n];\n\nreturn walkers.map((walker, index) => ({\n    ...msg,\n    topic: walker.key,\n    _walker: walker.key,\n    oid: walker.oid,\n    payload: '',\n    parts: { id: batchId, index, count: walkers.length, type: 'array' }\n}));",
+    "outputs": 5,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 900,
+    "y": 140,
+    "wires": [
+      [
+        "real-snmp-subtree-system"
+      ],
+      [
+        "real-snmp-subtree-cpu"
+      ],
+      [
+        "real-snmp-subtree-storage"
+      ],
+      [
+        "real-snmp-subtree-net32"
+      ],
+      [
+        "real-snmp-subtree-net64"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-subtree-system",
+    "type": "snmp subtree",
+    "z": "5351498c77167555",
+    "host": "",
+    "version": "2c",
+    "timeout": "8",
+    "community": "",
+    "auth": "noAuthNoPriv",
+    "authprot": "MD5",
+    "privprot": "DES",
+    "oids": "1.3.6.1.2.1.1",
+    "name": "System - 1.3.6.1.2.1.1",
+    "x": 1150,
+    "y": 60,
+    "wires": [
+      [
+        "real-snmp-join"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-subtree-cpu",
+    "type": "snmp subtree",
+    "z": "5351498c77167555",
+    "host": "",
+    "version": "2c",
+    "timeout": "8",
+    "community": "",
+    "auth": "noAuthNoPriv",
+    "authprot": "MD5",
+    "privprot": "DES",
+    "oids": "1.3.6.1.2.1.25.3.3.1.2",
+    "name": "CPU Load - 1.3.6.1.2.1.25.3.3.1.2",
+    "x": 1140,
+    "y": 110,
+    "wires": [
+      [
+        "real-snmp-join"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-subtree-storage",
+    "type": "snmp subtree",
+    "z": "5351498c77167555",
+    "host": "",
+    "version": "2c",
+    "timeout": "8",
+    "community": "",
+    "auth": "noAuthNoPriv",
+    "authprot": "MD5",
+    "privprot": "DES",
+    "oids": "1.3.6.1.2.1.25.2.3.1",
+    "name": "Storage RAM/Disk - 1.3.6.1.2.1.25.2.3.1",
+    "x": 1190,
+    "y": 160,
+    "wires": [
+      [
+        "real-snmp-join"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-subtree-net32",
+    "type": "snmp subtree",
+    "z": "5351498c77167555",
+    "host": "",
+    "version": "2c",
+    "timeout": "8",
+    "community": "",
+    "auth": "noAuthNoPriv",
+    "authprot": "MD5",
+    "privprot": "DES",
+    "oids": "1.3.6.1.2.1.2.2.1",
+    "name": "Network ifTable 32-bit - 1.3.6.1.2.1.2.2.1",
+    "x": 1150,
+    "y": 210,
+    "wires": [
+      [
+        "real-snmp-join"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-subtree-net64",
+    "type": "snmp subtree",
+    "z": "5351498c77167555",
+    "host": "",
+    "version": "2c",
+    "timeout": "8",
+    "community": "",
+    "auth": "noAuthNoPriv",
+    "authprot": "MD5",
+    "privprot": "DES",
+    "oids": "1.3.6.1.2.1.31.1.1.1",
+    "name": "Network ifXTable 64-bit - 1.3.6.1.2.1.31.1.1.1",
+    "x": 1150,
+    "y": 260,
+    "wires": [
+      [
+        "real-snmp-join"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-join",
+    "type": "join",
+    "z": "5351498c77167555",
+    "name": "Barrier Sync (5)",
+    "mode": "auto",
+    "build": "array",
+    "property": "payload",
+    "propertyType": "msg",
+    "key": "topic",
+    "joiner": "\\n",
+    "joinerType": "str",
+    "useparts": true,
+    "accumulate": false,
+    "timeout": "18",
+    "count": "5",
+    "reduceRight": false,
+    "reduceExp": "",
+    "reduceInit": "",
+    "reduceInitType": "",
+    "reduceFixup": "",
+    "x": 1430,
+    "y": 160,
+    "wires": [
+      [
+        "real-snmp-parser"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-parser",
+    "type": "function",
+    "z": "5351498c77167555",
+    "name": "Parse Local SNMP Metrics",
+    "func": "const root = '1.3.6.1.2.1.';\nconst flatData = Array.isArray(msg.payload) ? msg.payload.flat() : [];\nconst machineId = String(msg.machine_id || flow.get('real_snmp_machine_id') || 'BEGINLAPTOP-SNMP');\n\nconst toText = (value) => {\n    if (Buffer.isBuffer(value)) return value.toString('utf8').replace(/\u0000/g, '').trim();\n    if (value === null || value === undefined) return '';\n    return String(value).trim();\n};\n\nconst toNumber = (value) => {\n    if (typeof value === 'bigint') return Number(value);\n    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;\n    if (Buffer.isBuffer(value)) {\n        let result = 0;\n        for (const byte of value.values()) result = (result * 256) + byte;\n        return result;\n    }\n    const number = Number(value);\n    return Number.isFinite(number) ? number : 0;\n};\n\nconst toCounter = (value) => {\n    if (typeof value === 'bigint') return value;\n    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return BigInt(Math.trunc(value));\n    if (typeof value === 'string' && /^\\d+$/.test(value)) return BigInt(value);\n    if (Buffer.isBuffer(value)) {\n        let result = 0n;\n        for (const byte of value.values()) result = (result << 8n) + BigInt(byte);\n        return result;\n    }\n    return 0n;\n};\n\nconst round = (value, decimals = 2) => {\n    const number = Number(value);\n    return Number.isFinite(number) ? Number(number.toFixed(decimals)) : 0;\n};\n\nconst isOid = (oid, prefix) => String(oid).startsWith(prefix + '.');\nconst lastIndex = (oid) => String(oid).split('.').pop();\nconst parentFieldAndIndex = (oid) => {\n    const parts = String(oid).split('.');\n    const index = parts.pop();\n    const field = parts.pop();\n    return { field, index };\n};\n\nconst system = {};\nlet cpuTotal = 0;\nlet cpuCount = 0;\nconst storageByIndex = {};\nconst ifaceByIndex = {};\nconst newIface = (index) => ({\n    index,\n    name: 'if_' + index,\n    descr: '',\n    status: 2,\n    rx32: 0n,\n    tx32: 0n,\n    rx64: 0n,\n    tx64: 0n,\n    hasRx32: false,\n    hasTx32: false,\n    hasRx64: false,\n    hasTx64: false,\n    errors: 0,\n    drops: 0\n});\n\nfor (const item of flatData) {\n    if (!item || !item.oid) continue;\n    const oid = String(item.oid);\n    const value = item.value;\n\n    if (oid === root + '1.1.0') system.description = toText(value);\n    else if (oid === root + '1.3.0') system.uptime = toText(value);\n    else if (oid === root + '1.5.0') system.name = toText(value);\n\n    if (isOid(oid, root + '25.3.3.1.2')) {\n        const cpu = toNumber(value);\n        if (Number.isFinite(cpu) && cpu >= 0) {\n            cpuTotal += cpu;\n            cpuCount += 1;\n        }\n    }\n\n    if (isOid(oid, root + '25.2.3.1')) {\n        const { field, index } = parentFieldAndIndex(oid);\n        if (!storageByIndex[index]) {\n            storageByIndex[index] = { index, type: '', descr: '', allocationUnits: 0, size: 0, used: 0 };\n        }\n        const s = storageByIndex[index];\n        if (field === '2') s.type = toText(value);\n        else if (field === '3') s.descr = toText(value);\n        else if (field === '4') s.allocationUnits = toNumber(value);\n        else if (field === '5') s.size = toNumber(value);\n        else if (field === '6') s.used = toNumber(value);\n    }\n\n    if (isOid(oid, root + '2.2.1')) {\n        const { field, index } = parentFieldAndIndex(oid);\n        if (!ifaceByIndex[index]) ifaceByIndex[index] = newIface(index);\n        const iface = ifaceByIndex[index];\n        if (field === '2') iface.descr = toText(value);\n        else if (field === '8') iface.status = toNumber(value) === 1 ? 1 : 2;\n        else if (field === '10') { iface.rx32 = toCounter(value); iface.hasRx32 = true; }\n        else if (field === '13') iface.drops += toNumber(value);\n        else if (field === '14') iface.errors += toNumber(value);\n        else if (field === '16') { iface.tx32 = toCounter(value); iface.hasTx32 = true; }\n    }\n\n    if (isOid(oid, root + '31.1.1.1')) {\n        const { field, index } = parentFieldAndIndex(oid);\n        if (!ifaceByIndex[index]) ifaceByIndex[index] = newIface(index);\n        const iface = ifaceByIndex[index];\n        if (field === '1') iface.name = toText(value) || iface.name;\n        else if (field === '6') { iface.rx64 = toCounter(value); iface.hasRx64 = true; }\n        else if (field === '10') { iface.tx64 = toCounter(value); iface.hasTx64 = true; }\n    }\n}\n\nconst ram = [];\nconst disks = [];\nlet ramTotalMB = 0;\nlet ramUsedMB = 0;\nlet diskTotalGB = 0;\nlet diskUsedGB = 0;\n\nfor (const key in storageByIndex) {\n    const s = storageByIndex[key];\n    if (!s.allocationUnits || !s.size) continue;\n    const totalBytes = s.size * s.allocationUnits;\n    const usedBytes = s.used * s.allocationUnits;\n    const descr = String(s.descr || '').toLowerCase();\n    const type = String(s.type || '');\n    const base = {\n        index: s.index,\n        descr: s.descr,\n        totalMB: round(totalBytes / 1048576),\n        usedMB: round(usedBytes / 1048576),\n        freeMB: round((totalBytes - usedBytes) / 1048576),\n        usedPercent: round(totalBytes > 0 ? (usedBytes / totalBytes) * 100 : 0)\n    };\n\n    if (type.includes('25.2.1.2') || descr.includes('memory') || descr.includes('ram')) {\n        ram.push(base);\n        ramTotalMB += base.totalMB;\n        ramUsedMB += base.usedMB;\n    }\n\n    if (type.includes('25.2.1.4') || descr.includes('fixed') || descr.includes('c:') || descr.includes('d:') || descr.includes('\\\\')) {\n        const disk = {\n            ...base,\n            totalGB: round(totalBytes / 1073741824),\n            usedGB: round(usedBytes / 1073741824),\n            freeGB: round((totalBytes - usedBytes) / 1073741824)\n        };\n        disks.push(disk);\n        diskTotalGB += disk.totalGB;\n        diskUsedGB += disk.usedGB;\n    }\n}\n\n// Windows SNMP hrStorage exposes both Virtual Memory and Physical Memory.\n// For real RAM values, use Physical Memory only; otherwise a 16 GB machine can look like 30+ GB.\nconst physicalRam = ram.find((item) => /physical/i.test(String(item.descr || '')))\n    || ram.find((item) => !/virtual|page|swap/i.test(String(item.descr || '')))\n    || null;\nif (physicalRam) {\n    ramTotalMB = physicalRam.totalMB;\n    ramUsedMB = physicalRam.usedMB;\n}\n\nconst now = Date.now();\nconst previous = flow.get('real_snmp_prev_' + machineId) || { ts: now, ifaces: {} };\nconst elapsedSec = Math.max((now - previous.ts) / 1000, 0);\nconst counterDelta = (current, previousValue, bits) => {\n    if (current >= previousValue) return current - previousValue;\n    if (bits === 32) return (1n << 32n) - previousValue + current;\n    return 0n;\n};\n\nlet rxMbpsTotal = 0;\nlet txMbpsTotal = 0;\nlet errors = 0;\nlet drops = 0;\nlet status = 2;\nconst interfaceMetrics = {};\nconst nextPrev = {};\n\nfor (const key in ifaceByIndex) {\n    const iface = ifaceByIndex[key];\n    const rx = iface.hasRx64 ? iface.rx64 : iface.rx32;\n    const tx = iface.hasTx64 ? iface.tx64 : iface.tx32;\n    const bits = iface.hasRx64 || iface.hasTx64 ? 64 : 32;\n    const prev = previous.ifaces[key];\n    let rxMbps = 0;\n    let txMbps = 0;\n\n    if (elapsedSec >= 2 && prev) {\n        rxMbps = round((Number(counterDelta(rx, toCounter(prev.rx), bits)) * 8) / (elapsedSec * 1000000));\n        txMbps = round((Number(counterDelta(tx, toCounter(prev.tx), bits)) * 8) / (elapsedSec * 1000000));\n    }\n\n    const name = iface.name || iface.descr || ('if_' + key);\n    if (iface.status === 1) status = 1;\n    errors += iface.errors;\n    drops += iface.drops;\n    rxMbpsTotal += rxMbps;\n    txMbpsTotal += txMbps;\n    interfaceMetrics[name] = {\n        index: iface.index,\n        description: iface.descr,\n        status: iface.status === 1 ? 'UP' : 'DOWN',\n        rx_mbps: rxMbps,\n        tx_mbps: txMbps,\n        errors: iface.errors,\n        drops: iface.drops\n    };\n    nextPrev[key] = {\n        rx: rx.toString(),\n        tx: tx.toString()\n    };\n}\n\nflow.set('real_snmp_prev_' + machineId, { ts: now, ifaces: nextPrev });\n\nconst cpuPercent = cpuCount > 0 ? round(cpuTotal / cpuCount, 1) : null;\nconst telemetry = {\n    machine_id: machineId,\n    snmp_name: system.name || null,\n    ts: new Date().toISOString(),\n    cpuPercent,\n    ramUsedMB: round(ramUsedMB),\n    diskUsedGB: round(diskUsedGB),\n    rxMbps: round(rxMbpsTotal),\n    txMbps: round(txMbpsTotal),\n    errors,\n    drops,\n    status,\n    temp: 0,\n    source: 'REAL LOCAL SNMP WALK'\n};\n\nmsg.query = `INSERT INTO public.machine_telemetry (\n    \"time\", machine_id, cpu_cores, cpu_load_percent,\n    ram_total_mb, ram_used_mb, ram_free_mb,\n    disk_total_gb, disk_used_gb, disk_free_gb,\n    net_rx_bytes, net_tx_bytes, net_rx_errors, net_rx_drops,\n    net_if_status, temp_c, rx_mbps, tx_mbps, interface_metrics\n) VALUES (\n    $1, $2, $3, $4,\n    $5, $6, $7,\n    $8, $9, $10,\n    $11, $12, $13, $14,\n    $15, $16, $17, $18, $19::jsonb\n);`;\nmsg.params = [\n    telemetry.ts,\n    telemetry.machine_id,\n    cpuCount,\n    cpuPercent === null ? 0 : cpuPercent,\n    round(ramTotalMB),\n    round(ramUsedMB),\n    round(ramTotalMB - ramUsedMB),\n    round(diskTotalGB),\n    round(diskUsedGB),\n    round(diskTotalGB - diskUsedGB),\n    0,\n    0,\n    errors,\n    drops,\n    status,\n    telemetry.temp,\n    telemetry.rxMbps,\n    telemetry.txMbps,\n    JSON.stringify(interfaceMetrics)\n];\nmsg.topic = telemetry.machine_id;\n\nconst formatNumber = (value, decimals = 2) => Number(value || 0).toLocaleString('en-US', {\n    minimumFractionDigits: decimals,\n    maximumFractionDigits: decimals\n});\nconst shortName = (text, fallback) => {\n    const value = String(text || fallback || '').replace(/\\s+/g, ' ').trim();\n    return value.length > 42 ? value.slice(0, 39) + '...' : value;\n};\nconst ramSummary = ram.length > 0\n    ? ram.map((item) => 'RAM ' + shortName(item.descr, item.index) + ': ' + formatNumber(item.usedMB) + ' / ' + formatNumber(item.totalMB) + ' MB (' + formatNumber(item.usedPercent) + '%)').join(' | ')\n    : 'RAM: no SNMP storage RAM data';\nconst diskSummary = disks.length > 0\n    ? disks.map((item) => 'Disk ' + shortName(item.descr, item.index) + ': ' + formatNumber(item.usedGB) + ' / ' + formatNumber(item.totalGB) + ' GB (' + formatNumber(item.usedPercent) + '%)').join(' | ')\n    : 'Disk: no SNMP fixed disk data';\nconst activeInterfaces = Object.entries(interfaceMetrics)\n    .filter(([, item]) => item.status === 'UP' && (Number(item.rx_mbps) > 0 || Number(item.tx_mbps) > 0))\n    .slice(0, 6)\n    .map(([name, item]) => shortName(name, item.index) + ': RX ' + formatNumber(item.rx_mbps) + ' Mbps / TX ' + formatNumber(item.tx_mbps) + ' Mbps');\nconst networkSummary = activeInterfaces.length > 0\n    ? 'Network: ' + activeInterfaces.join(' | ')\n    : 'Network: no active traffic yet';\n\nmsg.payload = {\n    machine_id: telemetry.machine_id,\n    ts: telemetry.ts,\n    cpuPercent: telemetry.cpuPercent,\n    ramUsedMB: telemetry.ramUsedMB,\n    diskUsedGB: telemetry.diskUsedGB,\n    rxMbps: telemetry.rxMbps,\n    txMbps: telemetry.txMbps,\n    errors: telemetry.errors,\n    drops: telemetry.drops,\n    status: telemetry.status,\n    temp: telemetry.temp,\n    source: telemetry.source\n};\n\nif (flatData.length === 0) {\n    node.status({ fill: 'red', shape: 'ring', text: 'no SNMP data - check Windows SNMP allow list' });\n} else {\n    node.status({ fill: 'green', shape: 'dot', text: 'SNMP OK | RAM ' + telemetry.ramUsedMB + ' MB | Disk ' + telemetry.diskUsedGB + ' GB' });\n}\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1660,
+    "y": 160,
+    "wires": [
+      [
+        "real-snmp-debug-ok",
+        "real-snmp-db"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-db",
+    "type": "function",
+    "z": "5351498c77167555",
+    "name": "Save Real SNMP to TimescaleDB (pgPool)",
+    "outputs": 0,
+    "x": 1940,
+    "y": 220,
+    "wires": [],
+    "func": "const pool = global.get('pgPool');\nif (!pool) {\n    node.error('pgPool not available in global context', msg);\n    return null;\n}\nif (!msg.query || !Array.isArray(msg.params)) {\n    node.warn('missing SQL query or params');\n    return null;\n}\nconst machineId = msg.topic || (msg.payload && msg.payload.machine_id) || 'UNKNOWN';\npool.query(msg.query, msg.params, function(err, result) {\n    if (err) {\n        node.status({ fill: 'red', shape: 'ring', text: 'DB insert failed: ' + err.message });\n        node.error('Real SNMP DB insert failed: ' + err.message, msg);\n        return;\n    }\n    node.status({ fill: 'green', shape: 'dot', text: 'saved ' + machineId + ' rows=' + (result.rowCount || 0) });\n});\nreturn null;",
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": []
+  },
+  {
+    "id": "real-snmp-debug-ok",
+    "type": "debug",
+    "z": "5351498c77167555",
+    "name": "Telemetry OK (Real SNMP)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "payload",
+    "statusType": "auto",
+    "x": 1950,
+    "y": 100,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-debug-ram",
+    "type": "debug",
+    "z": "5351498c77167555",
+    "name": "RAM (Real SNMP)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1940,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-debug-disk",
+    "type": "debug",
+    "z": "5351498c77167555",
+    "name": "Disk (Real SNMP)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1940,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-debug-network",
+    "type": "debug",
+    "z": "5351498c77167555",
+    "name": "Network (Real SNMP)",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1950,
+    "y": 330,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-catch",
+    "type": "catch",
+    "z": "5351498c77167555",
+    "name": "Catch SNMP Walk Errors",
+    "scope": [
+      "real-snmp-subtree-system",
+      "real-snmp-subtree-cpu",
+      "real-snmp-subtree-storage",
+      "real-snmp-subtree-net32",
+      "real-snmp-subtree-net64"
+    ],
+    "uncaught": false,
+    "x": 930,
+    "y": 380,
+    "wires": [
+      [
+        "real-snmp-error-debug",
+        "real-snmp-bypass"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-bypass",
+    "type": "function",
+    "z": "5351498c77167555",
+    "name": "Bypass Failed Walk",
+    "func": "const errorMessage = msg.error && msg.error.message ? msg.error.message : 'SNMP subtree failed';\nmsg.payload = [];\nmsg._walkerError = errorMessage;\nnode.status({ fill: 'yellow', shape: 'ring', text: (msg._walker || msg.topic || 'walk') + ' bypassed' });\nreturn msg;",
+    "outputs": 1,
+    "timeout": "",
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 1210,
+    "y": 410,
+    "wires": [
+      [
+        "real-snmp-join"
+      ]
+    ]
+  },
+  {
+    "id": "real-snmp-error-debug",
+    "type": "debug",
+    "z": "5351498c77167555",
+    "name": "SNMP Error (Real Host)",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "error.message",
+    "targetType": "msg",
+    "statusVal": "error.message",
+    "statusType": "auto",
+    "x": 1220,
+    "y": 360,
+    "wires": []
+  },
+  {
+    "id": "real-snmp-help-note",
+    "type": "comment",
+    "z": "5351498c77167555",
+    "name": "If errors stay: add Docker source IP in Windows SNMP Security allow-list",
+    "info": "Keep Node-RED Host as host.docker.internal. In Windows SNMP Service, allow the Docker source host/IP or temporarily use Accept SNMP packets from any host for testing.",
+    "x": 560,
+    "y": 480,
+    "wires": []
+  }
+]

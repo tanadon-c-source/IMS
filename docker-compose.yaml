@@ -1,6 +1,7 @@
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # IMS — Industrial NOC Monitoring System
 # Phase 2: Zero-Risk Architecture with PgBouncer + Secrets
+# Docker best practices: multi-stage builds, layer caching, security
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 x-logging: &default-logging
@@ -34,7 +35,7 @@ services:
   # ── TimescaleDB ───────────────────────────────────────────
   timescaledb:
     image: timescale/timescaledb:2.17.2-pg16
-    container_name: ims-timescaledb
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-timescaledb
     <<: *default-restart
     init: true
     environment:
@@ -88,7 +89,7 @@ services:
   # ── PgBouncer (Connection Pooler) ─────────────────────────
   pgbouncer:
     image: edoburu/pgbouncer:latest
-    container_name: ims-pgbouncer
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-pgbouncer
     <<: *default-restart
     init: true
     environment:
@@ -119,7 +120,7 @@ services:
   # ── Prometheus ────────────────────────────────────────────
   prometheus:
     image: prom/prometheus:v2.55.1
-    container_name: ims-prometheus
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-prometheus
     <<: *default-restart
     init: true
     user: "nobody:nobody"
@@ -134,7 +135,7 @@ services:
       - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus_data:/prometheus
     ports:
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
     deploy:
       resources:
         limits: *resource-medium
@@ -152,7 +153,7 @@ services:
   # ── Alertmanager ──────────────────────────────────────────
   alertmanager:
     image: prom/alertmanager:v0.27.0
-    container_name: ims-alertmanager
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-alertmanager
     <<: *default-restart
     init: true
     user: "nobody:nobody"
@@ -164,7 +165,7 @@ services:
       - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager_data:/alertmanager
     ports:
-      - "127.0.0.1:9093:9093"
+      - "127.0.0.1:${ALERTMANAGER_HOST_PORT:-9093}:9093"
     deploy:
       resources:
         limits: *resource-small
@@ -179,7 +180,7 @@ services:
   # ── Grafana ───────────────────────────────────────────────
   grafana:
     image: grafana/grafana-oss:11.1.0
-    container_name: ims-grafana
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-grafana
     <<: *default-restart
     init: true
     user: "472:472"
@@ -202,7 +203,7 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3000:3000"
+      - "${GRAFANA_HOST_PORT:-3000}:3000"
     deploy:
       resources:
         limits: *resource-medium
@@ -224,7 +225,7 @@ services:
   # ── SNMP Simulator ────────────────────────────────────────
   snmpsim:
     image: tandrup/snmpsim:latest
-    container_name: ims-snmpsim
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-snmpsim
     <<: *default-restart
     init: true
     entrypoint: ["python", "/usr/local/bin/snmpsimd.py"]
@@ -249,7 +250,7 @@ services:
   # ── Blackbox Exporter (Uptime/SLA Probes) ─────────────────
   blackbox-exporter:
     image: prom/blackbox-exporter:v0.25.0
-    container_name: ims-blackbox
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-blackbox
     <<: *default-restart
     init: true
     user: root
@@ -260,7 +261,7 @@ services:
     volumes:
       - ./monitoring/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
     ports:
-      - "127.0.0.1:9115:9115"
+      - "127.0.0.1:${BLACKBOX_HOST_PORT:-9115}:9115"
     deploy:
       resources:
         limits: *resource-small
@@ -276,8 +277,11 @@ services:
   node-red:
     build:
       context: .
-      dockerfile: node-red/Dockerfile
-    container_name: ims-node-red
+      dockerfile: Dockerfile
+      cache_from:
+        - node-red:latest
+    image: ims-node-red:latest
+    container_name: ${IMS_CONTAINER_PREFIX:-ims}-node-red
     <<: *default-restart
     init: true
     user: "1000:1000"
@@ -285,6 +289,7 @@ services:
       TZ: ${TZ:-Asia/Bangkok}
       NODE_RED_ENABLE_PROJECTS: "false"
       NODE_OPTIONS: "--max-old-space-size=2048"
+      NODE_PATH: /usr/src/node_modules
       CREDENTIAL_SECRET: ${NODE_RED_CREDENTIAL_SECRET:?set NODE_RED_CREDENTIAL_SECRET in .env}
       NODE_RED_ADMIN_USER: ${NODE_RED_ADMIN_USER:-admin}
       NODE_RED_ADMIN_PASSWORD_HASH: ${NODE_RED_ADMIN_PASSWORD_HASH:-}
@@ -294,7 +299,7 @@ services:
       PGUSER: ${POSTGRES_USER}
       PGPASSWORD: ${POSTGRES_PASSWORD}
     ports:
-      - "127.0.0.1:1880:1880"
+      - "127.0.0.1:${NODE_RED_HOST_PORT:-1880}:1880"
     volumes:
       - ./nodered_data:/data
       - /etc/localtime:/etc/localtime:ro

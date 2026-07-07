@@ -11,7 +11,7 @@ groups:
     rules:
       - uid: ims-cpu-high
         title: High CPU Usage
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -21,13 +21,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   AVG(avg_cpu_load) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING AVG(avg_cpu_load) > 85
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -39,7 +50,7 @@ groups:
 
       - uid: ims-ram-high
         title: High RAM Usage
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -49,13 +60,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   AVG(avg_ram_used) / NULLIF(AVG(avg_ram_total), 0) * 100 AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING AVG(avg_ram_used) / NULLIF(AVG(avg_ram_total), 0) * 100 > 90
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -67,7 +89,7 @@ groups:
 
       - uid: ims-disk-high
         title: High Disk Usage
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -77,13 +99,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   AVG(avg_disk_used) / NULLIF(AVG(avg_disk_total), 0) * 100 AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '10 minutes'
                 GROUP BY machine_id
                 HAVING AVG(avg_disk_used) / NULLIF(AVG(avg_disk_total), 0) * 100 > 90
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -95,7 +128,7 @@ groups:
 
       - uid: ims-temp-high
         title: High Temperature
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -105,13 +138,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   MAX(max_temp) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING MAX(max_temp) > 80
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -126,7 +170,7 @@ groups:
       # with no Wi-Fi reading (wifi_snr defaults to 0 for ethernet-only hosts).
       - uid: ims-wifi-snr-low
         title: Wi-Fi SNR Low
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -136,13 +180,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   AVG(avg_wifi_snr) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING AVG(avg_wifi_snr) < 20 AND AVG(avg_wifi_snr) > 0
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 5m
@@ -160,7 +215,7 @@ groups:
       # i.e. an EARLY warning before saturation actually occurs.
       - uid: ims-bandwidth-saturation-forecast
         title: Bandwidth Saturation Forecast
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -170,7 +225,7 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   regr_slope(avg_rx_mbps, EXTRACT(EPOCH FROM (bucket - NOW()))) * 3600
                     + regr_intercept(avg_rx_mbps, EXTRACT(EPOCH FROM (bucket - NOW()))) AS value
                 FROM telemetry_minute_summary
@@ -180,7 +235,18 @@ groups:
                    AND regr_slope(avg_rx_mbps, EXTRACT(EPOCH FROM (bucket - NOW()))) > 0
                    AND regr_slope(avg_rx_mbps, EXTRACT(EPOCH FROM (bucket - NOW()))) * 3600
                        + regr_intercept(avg_rx_mbps, EXTRACT(EPOCH FROM (bucket - NOW()))) > 1000
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 10m
@@ -194,7 +260,7 @@ groups:
       # ── Network: interface down (sustained the full bucket) ───────
       - uid: ims-interface-down
         title: Interface Down
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -204,13 +270,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   MIN(min_if_status) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '2 minutes'
                 GROUP BY machine_id
                 HAVING MIN(min_if_status) >= 2
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 1m
@@ -223,7 +300,7 @@ groups:
 
       - uid: ims-network-drops
         title: Network Packet Drops
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -233,13 +310,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   MAX(total_rx_drops) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING MAX(total_rx_drops) > 50
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 2m
@@ -254,7 +342,7 @@ groups:
       # (>0 guard skips non-LDI hosts where ldi_* defaults to 0)
       - uid: ims-ldi-pe-critical
         title: LDI Process Efficiency Critical
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -264,13 +352,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   MIN(min_ldi_pe) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING MIN(min_ldi_pe) < 50 AND MIN(min_ldi_pe) > 0
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 1m
@@ -283,7 +382,7 @@ groups:
 
       - uid: ims-ldi-vibration-critical
         title: LDI Vibration Critical
-        condition: A
+        condition: B
         data:
           - refId: A
             relativeTimeRange:
@@ -293,13 +392,24 @@ groups:
             model:
               rawSql: |
                 SELECT
-                  machine_id AS metric,
+                  machine_id,
                   MAX(max_ldi_vibration) AS value
                 FROM telemetry_minute_summary
                 WHERE bucket > NOW() - INTERVAL '5 minutes'
                 GROUP BY machine_id
                 HAVING MAX(max_ldi_vibration) > 12
-              format: time_series
+              format: table
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: $A > 0
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: B
+              type: math
         noDataState: OK
         execErrState: Error
         for: 1m
